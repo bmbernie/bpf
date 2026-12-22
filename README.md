@@ -78,10 +78,10 @@ func main() {
 Output (running `ping -c 2 -q 1.1.1.1`):
 
 ```text
-ICMP type=8 code=0 [192 168 2 183] -> [1 1 1 1]
+ICMP type=8 code=0 [192 168 69 67] -> [1 1 1 1]
 ICMP type=0 code=0 [1 1 1 1] -> [192 168 2 183]
-ICMP type=8 code=0 [192 168 2 183] -> [1 1 1 1]
-ICMP type=0 code=0 [1 1 1 1] -> [192 168 2 183]
+ICMP type=8 code=0 [192 168 69 67] -> [1 1 1 1]
+ICMP type=0 code=0 [1 1 1 1] -> [192 168 69 67]
 ```
 
 ### 2. Capture DNS traffic (UDP port 53)
@@ -133,8 +133,8 @@ if !pkt.Fragmented && pkt.EtherType == bpf.ETHERTYPE_IP && pkt.Protocol == bpf.I
 Output (running `dig +short @1.1.1.1 example.com`):
 
 ```text
-DNS [192 168 2 183]:63640 -> [1 1 1 1]:53 (40 bytes)
-DNS [1 1 1 1]:53 -> [192 168 2 183]:63640 (72 bytes)
+DNS [192 168 69 67]:63640 -> [1 1 1 1]:53 (40 bytes)
+DNS [1 1 1 1]:53 -> [192 168 69 67]:63640 (72 bytes)
 ```
 
 ### 3. Capture HTTPS traffic (TCP port 443)
@@ -186,9 +186,9 @@ if !pkt.Fragmented && pkt.EtherType == bpf.ETHERTYPE_IP && pkt.Protocol == bpf.I
 Output (running `curl -s -o /dev/null https://example.com`):
 
 ```text
-TCP [192 168 2 183]:62414 -> [104 20 23 154]:443 flags=0xc2 (0 bytes)
-TCP [104 20 23 154]:443 -> [192 168 2 183]:62414 flags=0x52 (0 bytes)
-TCP [192 168 2 183]:62414 -> [104 20 23 154]:443 flags=0x10 (0 bytes)
-TCP [192 168 2 183]:62414 -> [104 20 23 154]:443 flags=0x18 (321 bytes)
+TCP [192 168 69 67]:62414 -> [104 20 23 154]:443 flags=0xc2 (0 bytes)
+TCP [104 20 23 154]:443 -> [192 168 69 67]:62414 flags=0x52 (0 bytes)
+TCP [192 168 69 67]:62414 -> [104 20 23 154]:443 flags=0x10 (0 bytes)
+TCP [192 168 69 67]:62414 -> [104 20 23 154]:443 flags=0x18 (321 bytes)
 ```
 ```
