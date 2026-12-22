@@ -11,6 +11,15 @@ Generate the BPF filter instructions with `tcpdump -ddd`:
 ```sh
 tcpdump -i en0 -ddd 'icmp'
 ```
+```
+6
+40 0 0 12
+21 0 3 2048
+48 0 0 23
+21 0 1 1
+6 0 0 524288
+6 0 0 0
+```
 
 Save the output as a `[]syscall.BpfInsn` slice and pass it to `bpf.Program`:
 
@@ -28,12 +37,12 @@ import (
 func main() {
 	// Output from: tcpdump -i en0 -ddd 'icmp'
 	filter := []syscall.BpfInsn{
-		{Code: 40, Jt: 0, Jf: 0, K: 12},
-		{Code: 21, Jt: 0, Jf: 3, K: 2048},
-		{Code: 48, Jt: 0, Jf: 0, K: 23},
-		{Code: 21, Jt: 0, Jf: 1, K: 1},
-		{Code: 6, Jt: 0, Jf: 0, K: 524288},
-		{Code: 6, Jt: 0, Jf: 0, K: 0},
+		{Code: 0x28, Jt: 0, Jf: 0, K: 0x0000000c}, // ldh [12]
+		{Code: 0x15, Jt: 0, Jf: 3, K: 0x00000800}, // jeq #0x800 (IPv4)
+		{Code: 0x30, Jt: 0, Jf: 0, K: 0x00000017}, // ldb [23] (IP proto)
+		{Code: 0x15, Jt: 0, Jf: 1, K: 0x00000001}, // jeq #1 (ICMP)
+		{Code: 0x06, Jt: 0, Jf: 0, K: 0x00040000}, // ret #262144
+		{Code: 0x06, Jt: 0, Jf: 0, K: 0x00000000}, // ret #0
 	}
 
 	tap, err := bpf.NewNetworkTap(
