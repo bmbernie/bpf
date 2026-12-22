@@ -60,7 +60,7 @@ func TestOtherLayers(t *testing.T) {
 	if err != nil || p.ICMP.Type != 128 {
 		t.Fatal(p, err)
 	}
-	b[20] = 44
+	b[20] = byte(IPPROTO_FRAGMENT)
 	p, err = DecodeEthernet(b)
 	if err != nil || !p.Fragmented || len(p.Payload) != 25 {
 		t.Fatal(p, err)

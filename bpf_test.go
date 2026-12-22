@@ -40,6 +40,7 @@ func TestDevice(t *testing.T) {
 
 func TestABI(t *testing.T) {
 	for req, size := range map[uintptr]uintptr{
+		unix.BIOCGDLT: unsafe.Sizeof(DatalinkType(0)), unix.BIOCSDLT: unsafe.Sizeof(DatalinkType(0)),
 		unix.BIOCGETIF: unsafe.Sizeof(ifreq{}), unix.BIOCSETIF: unsafe.Sizeof(ifreq{}),
 		unix.BIOCGRTIMEOUT: unsafe.Sizeof(syscall.Timeval{}), unix.BIOCGBLEN: unsafe.Sizeof(uint32(0)),
 		unix.BIOCGSTATS: unsafe.Sizeof(syscall.BpfStat{}), unix.BIOCSETF: unsafe.Sizeof(syscall.BpfProgram{}),
