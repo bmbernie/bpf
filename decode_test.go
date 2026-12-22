@@ -54,7 +54,7 @@ func TestOtherLayers(t *testing.T) {
 		t.Fatal(p, err)
 	}
 	b := wire(tcpFrame)
-	b[20] = IPPROTO_ICMPV6
+	b[20] = byte(IPPROTO_ICMPV6)
 	b[54] = 128
 	p, err = DecodeEthernet(b)
 	if err != nil || p.ICMP.Type != 128 {

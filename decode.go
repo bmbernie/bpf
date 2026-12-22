@@ -12,7 +12,8 @@ var ErrMalformed = errors.New("malformed packet or BPF record")
 var be = binary.BigEndian
 
 type ARPHeader struct {
-	HardwareType, ProtocolType                                     uint16
+	HardwareType                                                   uint16
+	ProtocolType                                                   EtherType
 	HardwareLength, ProtocolLength                                 uint8
 	Operation                                                      uint16
 	SenderHardware, SenderProtocol, TargetHardware, TargetProtocol []byte
@@ -41,14 +42,14 @@ type ICMPHeader struct {
 type Packet struct {
 	Ethernet       EthernetHdr
 	VLANs          []byte // consecutive four-byte TPID/TCI pairs
-	EtherType      uint16
+	EtherType      EtherType
 	ARP            ARPHeader
 	IPv4           IPv4Header
 	IPv4Options    []byte
 	IPv6           IPv6Header
 	IPv6Extensions []byte
 	Fragmented     bool
-	Protocol       uint8
+	Protocol       IPProtocol
 	TCP            TCPHeader
 	UDP            UDPHeader
 	ICMP           ICMPHeader
@@ -65,7 +66,7 @@ func DecodeEthernet(frame []byte) (Packet, error) {
 		return p, io.ErrUnexpectedEOF
 	}
 	frame = frame[:len(frame):len(frame)]
-	p.Ethernet = EthernetHdr{[6]byte(frame), [6]byte(frame[6:]), be.Uint16(frame[12:])}
+	p.Ethernet = EthernetHdr{[6]byte(frame), [6]byte(frame[6:]), EtherType(be.Uint16(frame[12:]))}
 	p.EtherType = p.Ethernet.EtherType
 	off := 12
 	for p.EtherType == ETHERTYPE_8021Q || p.EtherType == ETHERTYPE_SVLAN || p.EtherType == ETHERTYPE_8021QINQ {
@@ -73,7 +74,7 @@ func DecodeEthernet(frame []byte) (Packet, error) {
 			return p, io.ErrUnexpectedEOF
 		}
 		off += 4
-		p.EtherType = be.Uint16(frame[off:])
+		p.EtherType = EtherType(be.Uint16(frame[off:]))
 	}
 	p.VLANs = frame[12:off:off]
 	p.Payload = frame[off+2:]
@@ -104,7 +105,7 @@ func (p *Packet) arp() error {
 	}
 	p.ARP = ARPHeader{
 		HardwareType:   be.Uint16(b),
-		ProtocolType:   be.Uint16(b[2:]),
+		ProtocolType:   EtherType(be.Uint16(b[2:])),
 		HardwareLength: b[4],
 		ProtocolLength: b[5],
 		Operation:      be.Uint16(b[6:]),
@@ -136,14 +137,14 @@ func (p *Packet) ipv4() error {
 		Identification: be.Uint16(b[4:]),
 		FlagsFragOff:   be.Uint16(b[6:]),
 		TTL:            b[8],
-		Protocol:       b[9],
+		Protocol:       IPProtocol(b[9]),
 		Checksum:       be.Uint16(b[10:]),
 		SrcAddr:        [4]byte(b[12:]),
 		DstAddr:        [4]byte(b[16:]),
 	}
 	p.IPv4Options = b[20:start:start]
 	p.Payload = b[start:end:end]
-	p.Protocol = b[9]
+	p.Protocol = p.IPv4.Protocol
 	p.Fragmented = p.IPv4.FlagsFragOff&0x3fff != 0
 	return p.transport()
 }
@@ -163,19 +164,19 @@ func (p *Packet) ipv6() error {
 	p.IPv6 = IPv6Header{
 		VersionClassFlow: be.Uint32(b),
 		PayloadLength:    uint16(end - 40),
-		NextHeader:       b[6],
+		NextHeader:       IPProtocol(b[6]),
 		HopLimit:         b[7],
 		SrcAddr:          [16]byte(b[8:]),
 		DstAddr:          [16]byte(b[24:]),
 	}
-	p.Protocol = b[6]
+	p.Protocol = p.IPv6.NextHeader
 	b = b[40:end:end]
 	p.Payload = b
 	for {
 		x := p.Payload
 		var n int
 		switch p.Protocol {
-		case 0, 43, 60, IPPROTO_AH, 44:
+		case IPPROTO_HOPOPTS, IPPROTO_ROUTING, IPPROTO_DSTOPTS, IPPROTO_AH, IPPROTO_FRAGMENT:
 			if len(x) < 2 {
 				return io.ErrUnexpectedEOF
 			}
@@ -186,14 +187,14 @@ func (p *Packet) ipv6() error {
 					return ErrMalformed
 				}
 			}
-			if p.Protocol == 44 {
+			if p.Protocol == IPPROTO_FRAGMENT {
 				n = 8
 				p.Fragmented = true
 			}
 			if n > len(x) {
 				return io.ErrUnexpectedEOF
 			}
-			p.Protocol = x[0]
+			p.Protocol = IPProtocol(x[0])
 			p.Payload = x[n:]
 			off := len(b) - len(p.Payload)
 			p.IPv6Extensions = b[:off:off]

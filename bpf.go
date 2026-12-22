@@ -117,13 +117,25 @@ func (t *NetworkTap) scalar(req uintptr, n int) (int, error) {
 	return int(v), nil
 }
 
-func (t *NetworkTap) BufLen() (int, error)           { return t.scalar(unix.BIOCGBLEN, 0) }
-func (t *NetworkTap) SetBufLen(n int) (int, error)   { return t.scalar(unix.BIOCSBLEN, n) }
-func (t *NetworkTap) Datalink() (int, error)         { return t.scalar(unix.BIOCGDLT, 0) }
-func (t *NetworkTap) SetDatalink(n int) (int, error) { return t.scalar(unix.BIOCSDLT, n) }
-func (t *NetworkTap) HeaderComplete() (int, error)   { return t.scalar(unix.BIOCGHDRCMPLT, 0) }
-func (t *NetworkTap) SeeSent() (int, error)          { return t.scalar(unix.BIOCGSEESENT, 0) }
-func (t *NetworkTap) SetImmediate(n int) error       { _, err := t.scalar(unix.BIOCIMMEDIATE, n); return err }
+func (t *NetworkTap) BufLen() (int, error)         { return t.scalar(unix.BIOCGBLEN, 0) }
+func (t *NetworkTap) SetBufLen(n int) (int, error) { return t.scalar(unix.BIOCSBLEN, n) }
+
+func (t *NetworkTap) Datalink() (DatalinkType, error) {
+	var link DatalinkType
+	err := t.ioctl(unix.BIOCGDLT, unsafe.Pointer(&link))
+	return link, err
+}
+
+func (t *NetworkTap) SetDatalink(link DatalinkType) (DatalinkType, error) {
+	if err := t.ioctl(unix.BIOCSDLT, unsafe.Pointer(&link)); err != nil {
+		return 0, err
+	}
+	return link, nil
+}
+
+func (t *NetworkTap) HeaderComplete() (int, error) { return t.scalar(unix.BIOCGHDRCMPLT, 0) }
+func (t *NetworkTap) SeeSent() (int, error)        { return t.scalar(unix.BIOCGSEESENT, 0) }
+func (t *NetworkTap) SetImmediate(n int) error     { _, err := t.scalar(unix.BIOCIMMEDIATE, n); return err }
 func (t *NetworkTap) SetHeaderComplete(n int) error {
 	_, err := t.scalar(unix.BIOCSHDRCMPLT, n)
 	return err
