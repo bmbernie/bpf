@@ -1,6 +1,6 @@
 # bpf
 
-`github.com/bmbernie/bpf` is a small Go library for BSD packet capture and Ethernet frame decoding on macOS and FreeBSD. It wraps `/dev/bpf*` with `NetworkTap` for configuring interfaces, buffer sizes, and BPF filter programs, iterates over captured kernel batches with `Records`, and decodes Ethernet, VLAN, ARP, IPv4, IPv6, TCP, UDP, and ICMP headers with `DecodeEthernet` without copying packet bytes.
+`github.com/bmbernie/bpf` is a small Go library for BSD packet capture and Ethernet frame decoding on macOS and FreeBSD. It wraps `/dev/bpf*` with `NetworkTap` for configuring interfaces, buffer sizes, and BPF filter programs, iterates over captured kernel batches with `Records`, and decodes Ethernet, VLAN, ARP, IPv4, IPv6, TCP, UDP, and ICMP headers with `DecodeEthernet` (zero-copy).
 
 ## Examples
 
