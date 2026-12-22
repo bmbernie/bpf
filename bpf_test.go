@@ -1,0 +1,157 @@
+//go:build darwin || freebsd
+
+package bpf
+
+import (
+	"errors"
+	"golang.org/x/sys/unix"
+	"io"
+	"os"
+	"syscall"
+	"testing"
+	"time"
+	"unsafe"
+)
+
+func TestDevice(t *testing.T) {
+	f, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = configure(f, []Option{Interface("bad\x00name")})
+	if !errors.Is(err, unix.EINVAL) || f.Fd() != ^uintptr(0) {
+		t.Fatal("option failure did not close descriptor", err)
+	}
+	f, err = os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tap := &NetworkTap{f}
+	defer tap.Close()
+	if _, err = tap.SetBufLen(-1); !errors.Is(err, unix.EINVAL) {
+		t.Fatal(err)
+	}
+	if err = tap.SetFilter(nil); err == nil {
+		t.Fatal("expected ioctl failure")
+	}
+}
+
+func TestABI(t *testing.T) {
+	for req, size := range map[uintptr]uintptr{
+		unix.BIOCGETIF: unsafe.Sizeof(ifreq{}), unix.BIOCSETIF: unsafe.Sizeof(ifreq{}),
+		unix.BIOCGRTIMEOUT: unsafe.Sizeof(syscall.Timeval{}), unix.BIOCGBLEN: unsafe.Sizeof(uint32(0)),
+		unix.BIOCGSTATS: unsafe.Sizeof(syscall.BpfStat{}), unix.BIOCSETF: unsafe.Sizeof(syscall.BpfProgram{}),
+		unix.BIOCVERSION: unsafe.Sizeof(syscall.BpfVersion{}),
+	} {
+		if req>>16&0x1fff != size {
+			t.Fatalf("ioctl %#x size %d", req, size)
+		}
+	}
+}
+
+func batchFixture() []byte {
+	var h unix.BpfHdr
+	h.Tstamp.Sec = 123
+	h.Tstamp.Usec = 500
+	h.Hdrlen = uint16(unsafe.Offsetof(h.Hdrlen) + 2)
+	h.Caplen = 3
+	h.Datalen = 9
+	head := unsafe.Slice((*byte)(unsafe.Pointer(&h)), int(h.Hdrlen))
+	b := append(head[:len(head):len(head)], 1, 2, 3)
+	for len(b)%unix.BPF_ALIGNMENT != 0 {
+		b = append(b, 0)
+	}
+	b = append(b, head...)
+	return append(b, 4, 5, 6)
+}
+
+func TestRecords(t *testing.T) {
+	b := batchFixture()
+	count := 0
+	for r, err := range Records(b) {
+		if err != nil || r.CapturedLength != 3 || r.OriginalLength != 9 || !r.Timestamp.Equal(time.Unix(123, 500000)) || cap(r.Data) != 3 || r.Data[0] != byte(count*3+1) {
+			t.Fatal(r, err)
+		}
+		r.Data[2] = 99
+		count++
+	}
+	if count != 2 || b[len(b)-1] != 99 {
+		t.Fatal("expected two borrowed records")
+	}
+	for _, bad := range [][]byte{b[:1], b[:len(b)-1], make([]byte, 40)} {
+		var last error
+		for _, err := range Records(bad) {
+			last = err
+		}
+		if last != ErrMalformed && last != io.ErrUnexpectedEOF {
+			t.Fatal(last)
+		}
+	}
+}
+
+func FuzzRecords(f *testing.F) {
+	f.Add(batchFixture())
+	f.Fuzz(func(t *testing.T, b []byte) {
+		for range Records(b) {
+		}
+	})
+}
+
+// Opt in with an interface name on a host with BPF access. No packets are read.
+func TestLiveDevice(t *testing.T) {
+	name := os.Getenv("BPF_TEST_INTERFACE")
+	if name == "" {
+		t.Skip("set BPF_TEST_INTERFACE to exercise kernel ioctls")
+	}
+	tap, err := NewNetworkTap(Interface(name), Immediate())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tap.Close()
+	if got, err := tap.Interface(""); err != nil || got != name {
+		t.Fatal(got, err)
+	}
+	if n, err := tap.BufLen(); err != nil || n <= 0 {
+		t.Fatal(n, err)
+	}
+	if _, err := tap.Version(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReadBatch(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	tap := &NetworkTap{r}
+	defer tap.Close()
+	frame := wire(udpFrame)
+	var h unix.BpfHdr
+	h.Hdrlen = uint16(unsafe.Sizeof(h)) + 2
+	h.Caplen = uint32(len(frame))
+	h.Datalen = h.Caplen
+	batch := make([]byte, int(h.Hdrlen)+len(frame))
+	copy(batch, unsafe.Slice((*byte)(unsafe.Pointer(&h)), unsafe.Sizeof(h)))
+	copy(batch[h.Hdrlen:], frame)
+	if _, err = w.Write(batch); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 4096)
+	n, err := tap.Read(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for r, err := range Records(buf[:n]) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := DecodeEthernet(r.Data)
+		if err != nil || string(p.Payload) != "abc" || &p.Payload[0] != &buf[n-3] {
+			t.Fatal(p, err)
+		}
+		return
+	}
+	t.Fatal("empty batch")
+}

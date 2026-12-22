@@ -23,3 +23,21 @@ const (
 	IPPROTO_UDPLITE = 136 /* UDP-Lite (RFC 3828)			*/
 	IPPROTO_RAW     = 255 /* Raw IP packets			*/
 )
+
+const IPPROTO_ICMPV6 = 58
+
+// IPv4Header describes the fixed 20 bytes, with integers in host order.
+type IPv4Header struct {
+	VersionIHL, TOS                           uint8
+	TotalLength, Identification, FlagsFragOff uint16
+	TTL, Protocol                             uint8
+	Checksum                                  uint16
+	SrcAddr, DstAddr                          [4]byte
+}
+
+type IPv6Header struct {
+	VersionClassFlow     uint32
+	PayloadLength        uint16
+	NextHeader, HopLimit uint8
+	SrcAddr, DstAddr     [16]byte
+}
