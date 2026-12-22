@@ -20,7 +20,7 @@ type NetworkTap struct{ device *os.File }
 
 type Option = func(*NetworkTap) error
 
-// NewNetworkTap applies options in order. Set the buffer size before Interface.
+// NewNetworkTap applies options in order. Apply BufLen before Interface.
 func NewNetworkTap(opts ...Option) (*NetworkTap, error) {
 	entries, err := os.ReadDir("/dev")
 	if err != nil {
@@ -64,11 +64,21 @@ func configure(f *os.File, opts []Option) (*NetworkTap, error) {
 	return t, nil
 }
 
+// BufLen requests a read buffer size in bytes before binding the interface.
+// Query NetworkTap.BufLen for the actual size selected by the kernel.
+func BufLen(n int) Option {
+	return func(t *NetworkTap) error {
+		_, err := t.SetBufLen(n)
+		return err
+	}
+}
+
+// Interface binds the tap to the named network interface.
 func Interface(name string) Option {
-	return func(t *NetworkTap) error { return t.SetInterface(int(t.Fd()), name) }
+	return func(t *NetworkTap) error { return t.SetInterface(name) }
 }
 func SeeSent(v int) Option               { return func(t *NetworkTap) error { return t.SetSeeSent(v) } }
-func Promiscuous() Option                { return func(t *NetworkTap) error { return t.SetPromisc(1) } }
+func Promiscuous() Option                { return func(t *NetworkTap) error { return t.SetPromisc() } }
 func Immediate() Option                  { return func(t *NetworkTap) error { return t.SetImmediate(1) } }
 func Program(p []syscall.BpfInsn) Option { return func(t *NetworkTap) error { return t.SetFilter(p) } }
 
@@ -121,8 +131,8 @@ func (t *NetworkTap) SetHeaderComplete(n int) error {
 func (t *NetworkTap) SetSeeSent(n int) error { _, err := t.scalar(unix.BIOCSSEESENT, n); return err }
 func (t *NetworkTap) Flush() error           { return t.ioctl(unix.BIOCFLUSH, nil) }
 
-// SetPromisc enables promiscuous mode. The historical argument is ignored.
-func (t *NetworkTap) SetPromisc(_ int) error { return t.ioctl(unix.BIOCPROMISC, nil) }
+// SetPromisc enables promiscuous mode.
+func (t *NetworkTap) SetPromisc() error { return t.ioctl(unix.BIOCPROMISC, nil) }
 
 // Only ifr_name is used. Reserve the remaining bytes encoded by _IOR.
 type ifreq struct {
@@ -130,8 +140,8 @@ type ifreq struct {
 	Data [(unix.BIOCGETIF>>16)&0x1fff - unix.IFNAMSIZ]byte
 }
 
-// Interface returns the bound name. The historical argument is ignored.
-func (t *NetworkTap) Interface(_ string) (string, error) {
+// Interface returns the bound name.
+func (t *NetworkTap) Interface() (string, error) {
 	var r ifreq
 	if err := t.ioctl(unix.BIOCGETIF, unsafe.Pointer(&r)); err != nil {
 		return "", err
@@ -139,8 +149,8 @@ func (t *NetworkTap) Interface(_ string) (string, error) {
 	return unix.ByteSliceToString(r.Name[:]), nil
 }
 
-// SetInterface binds the receiver's descriptor irrespective of the legacy fd.
-func (t *NetworkTap) SetInterface(_ int, name string) error {
+// SetInterface binds the tap to the named network interface.
+func (t *NetworkTap) SetInterface(name string) error {
 	var r ifreq
 	if len(name) == 0 || len(name) >= len(r.Name) || strings.IndexByte(name, 0) >= 0 {
 		return unix.EINVAL
@@ -157,8 +167,8 @@ func (t *NetworkTap) Timeout() (*syscall.Timeval, error) {
 	return &tv, nil
 }
 
-// SetTimeout configures the receiver irrespective of the legacy fd.
-func (t *NetworkTap) SetTimeout(_ int, tv *syscall.Timeval) error {
+// SetTimeout sets the read timeout for the tap.
+func (t *NetworkTap) SetTimeout(tv *syscall.Timeval) error {
 	if tv == nil {
 		return unix.EINVAL
 	}

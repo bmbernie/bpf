@@ -3,14 +3,16 @@
 package bpf
 
 import (
+	"encoding/binary"
 	"errors"
-	"golang.org/x/sys/unix"
 	"io"
 	"os"
 	"syscall"
 	"testing"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestDevice(t *testing.T) {
@@ -28,7 +30,7 @@ func TestDevice(t *testing.T) {
 	}
 	tap := &NetworkTap{f}
 	defer tap.Close()
-	if _, err = tap.SetBufLen(-1); !errors.Is(err, unix.EINVAL) {
+	if err = BufLen(-1)(tap); !errors.Is(err, unix.EINVAL) {
 		t.Fatal(err)
 	}
 	if err = tap.SetFilter(nil); err == nil {
@@ -78,14 +80,69 @@ func TestRecords(t *testing.T) {
 	if count != 2 || b[len(b)-1] != 99 {
 		t.Fatal("expected two borrowed records")
 	}
-	for _, bad := range [][]byte{b[:1], b[:len(b)-1], make([]byte, 40)} {
-		var last error
-		for _, err := range Records(bad) {
-			last = err
+}
+
+func TestRecordErrors(t *testing.T) {
+	b := batchFixture()
+	oversized := batchFixture()
+	var h unix.BpfHdr
+	binary.NativeEndian.PutUint32(oversized[unsafe.Offsetof(h.Caplen):], 10)
+	for _, tc := range []struct {
+		name  string
+		batch []byte
+		want  error
+	}{
+		{"short header", b[:1], io.ErrUnexpectedEOF},
+		{"short payload", b[:len(b)-1], io.ErrUnexpectedEOF},
+		{"zero header length", make([]byte, 40), ErrMalformed},
+		{"capture longer than original", oversized, ErrMalformed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var last error
+			for _, err := range Records(tc.batch) {
+				last = err
+			}
+			if last != tc.want {
+				t.Fatalf("got %v, want %v", last, tc.want)
+			}
+		})
+	}
+}
+
+func TestRecordPadding(t *testing.T) {
+	b := batchFixture()
+	pad := (-len(b)) & (unix.BPF_ALIGNMENT - 1)
+	for n := 0; n <= pad; n++ {
+		count := 0
+		var got error
+		for _, err := range Records(append(b, make([]byte, n)...)) {
+			if err != nil {
+				got = err
+				continue
+			}
+			count++
 		}
-		if last != ErrMalformed && last != io.ErrUnexpectedEOF {
-			t.Fatal(last)
+		var want error
+		if n > 0 && n < pad {
+			want = io.ErrUnexpectedEOF
 		}
+		if count != 2 || got != want {
+			t.Fatalf("padding %d: got %d records and %v, want 2 and %v", n, count, got, want)
+		}
+	}
+}
+
+func TestRecordsEarlyBreak(t *testing.T) {
+	seen := false
+	for r, err := range Records(batchFixture()) {
+		seen = true
+		if err != nil || r.Data[0] != 1 {
+			t.Fatal(r, err)
+		}
+		break
+	}
+	if !seen {
+		t.Fatal("no record yielded")
 	}
 }
 
@@ -103,12 +160,12 @@ func TestLiveDevice(t *testing.T) {
 	if name == "" {
 		t.Skip("set BPF_TEST_INTERFACE to exercise kernel ioctls")
 	}
-	tap, err := NewNetworkTap(Interface(name), Immediate())
+	tap, err := NewNetworkTap(BufLen(4096), Interface(name), Immediate())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tap.Close()
-	if got, err := tap.Interface(""); err != nil || got != name {
+	if got, err := tap.Interface(); err != nil || got != name {
 		t.Fatal(got, err)
 	}
 	if n, err := tap.BufLen(); err != nil || n <= 0 {

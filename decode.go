@@ -34,7 +34,9 @@ type ICMPHeader struct {
 }
 
 // Packet contains the layers present in a frame. EtherType is the inner
-// protocol after VLAN tags. Protocol is the final IP next-header number.
+// protocol after VLAN tags. Check EtherType for IPv4 or IPv6 before using
+// Protocol, since zero is a valid protocol number. After a successful decode,
+// use Protocol to select TCP, UDP or ICMP only when Fragmented is false.
 // Fragmented packets retain their fragment bytes without transport decoding.
 type Packet struct {
 	Ethernet       EthernetHdr
@@ -55,6 +57,8 @@ type Packet struct {
 
 // DecodeEthernet decodes a DLT_EN10MB frame. Unknown protocols leave the
 // remaining bytes in Payload. On error the returned packet may be partial.
+// Strict IPv4 length checks reject a zero total length, which can appear
+// in outbound captures before TCP segmentation offload.
 func DecodeEthernet(frame []byte) (Packet, error) {
 	var p Packet
 	if len(frame) < ETHER_HDRLEN {

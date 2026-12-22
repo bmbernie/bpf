@@ -18,7 +18,7 @@ type Record struct {
 	Data                           []byte
 }
 
-// Records iterates over one native BPF batch. The final record may lack padding.
+// Records iterates over one native BPF batch. Final padding may be absent or complete.
 // A malformed record ends iteration with an error.
 func Records(batch []byte) iter.Seq2[Record, error] {
 	return func(yield func(Record, error) bool) {
@@ -46,7 +46,12 @@ func Records(batch []byte) iter.Seq2[Record, error] {
 				return
 			}
 			pad := (-end) & (unix.BPF_ALIGNMENT - 1)
-			if len(b)-end <= pad {
+			remaining := len(b) - end
+			if remaining == 0 || remaining == pad {
+				return
+			}
+			if remaining < pad {
+				yield(Record{}, io.ErrUnexpectedEOF)
 				return
 			}
 			b = b[end+pad:]

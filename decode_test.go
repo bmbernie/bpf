@@ -86,7 +86,7 @@ func TestInvalidFrames(t *testing.T) {
 		s      string
 		offset int
 		v      byte
-	}{{udpFrame, 22, 0x44}, {udpFrame, 51, 7}, {tcpFrame, 74, 0x40}, {arpFrame, 18, 0}} {
+	}{{udpFrame, 22, 0x44}, {udpFrame, 25, 0}, {udpFrame, 51, 7}, {tcpFrame, 74, 0x40}, {arpFrame, 18, 0}} {
 		b := wire(tc.s)
 		b[tc.offset] = tc.v
 		if _, err := DecodeEthernet(b); !errors.Is(err, ErrMalformed) {
